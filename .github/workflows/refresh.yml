@@ -1,0 +1,35 @@
+name: refresh-jp-subscription
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build JP subscription
+        run: |
+          set -eu
+          curl -sL --max-time 60 "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv" -o vpngate.csv
+          head -1 vpngate.csv | grep -q '^\*vpn_servers'
+          grep -v '^public-vpn-' vpngate.csv > vpngate-nopub.csv
+          git clone --depth 1 https://github.com/erick-hj010/vpngate-auto-sub.git builder
+          VPNGATE_IP_CHECK_BUDGET=90 python3 builder/scripts/build_clash.py \
+            --country JP --top-n 12 \
+            --csv vpngate-nopub.csv \
+            --out vpngate-jp.yaml
+          rm -rf builder vpngate.csv vpngate-nopub.csv
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vpngate-jp.yaml
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "refresh JP subscription $(date -u +%FT%TZ)"
+            git push
+          fi
